@@ -341,10 +341,13 @@ def main() -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from sklearn.metrics import ConfusionMatrixDisplay
-    disp = ConfusionMatrixDisplay.from_predictions(truth, pred, labels=labels, xticks_rotation="vertical")
+    disp = ConfusionMatrixDisplay.from_predictions(
+        truth, pred, labels=labels, cmap="viridis", colorbar=True,
+        xticks_rotation="vertical", values_format="d",
+    )
     disp.figure_.set_size_inches(10, 10)
     disp.figure_.tight_layout()
-    disp.figure_.savefig(args.output_dir / "cnn_confusion_matrix.png")
+    disp.figure_.savefig(args.output_dir / "cnn_confusion_matrix.png", dpi=100)
     plt.close(disp.figure_)
     print(json.dumps(report["fold_mean_std"], indent=2))
     print(f"Saved metrics, predictions, and checkpoints to {args.output_dir}")
