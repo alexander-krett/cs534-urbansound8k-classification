@@ -288,11 +288,47 @@ def _package_version(name: str) -> str:
         return "unknown"
 
 
+def _filter_by_clip_list(
+    X: np.ndarray,
+    y: np.ndarray,
+    folds: np.ndarray,
+    frame: pd.DataFrame,
+    clip_list_path: pathlib.Path,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str], pd.DataFrame]:
+    """Filter cached arrays and metadata to clips listed in clip_list_path."""
+    if not clip_list_path.is_file():
+        raise FileNotFoundError(f"Clip list CSV not found: {clip_list_path}")
+    clip_df = pd.read_csv(clip_list_path)
+    if "slice_file_name" not in clip_df.columns:
+        raise ValueError(f"Clip list CSV must contain a 'slice_file_name' column: {clip_list_path}")
+    allowed_clips = set(clip_df["slice_file_name"].dropna().astype(str))
+    mask = frame["slice_file_name"].astype(str).isin(allowed_clips).to_numpy()
+    if not np.any(mask):
+        raise ValueError(f"No dataset clips matched {clip_list_path}")
+    filtered_frame = frame.loc[mask].reset_index(drop=True)
+    labels = sorted(filtered_frame["class"].astype(str).unique().tolist())
+    return X[mask], y[mask], folds[mask], labels, filtered_frame
+
+
+def _git_metadata() -> tuple[str, bool | None]:
+    """Return (HEAD revision, working_tree_dirty) or ('unknown', None) if git is unavailable."""
+    try:
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, check=False).stdout.strip() or "unknown"
+        dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True,
+                               text=True, check=False).stdout.strip()
+        return revision, bool(dirty)
+    except OSError:
+        return "unknown", None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("cnn",), required=True)
     parser.add_argument("--data-dir", type=pathlib.Path, default=pathlib.Path("data/UrbanSound8K"))
     parser.add_argument("--cache", type=pathlib.Path, help="preprocessing cache; defaults to features/<model>_features.npz")
+    parser.add_argument("--clip-list", type=pathlib.Path, default=pathlib.Path("features/beats_features.csv"),
+                        help="CSV with slice_file_name column defining the clip subset")
     parser.add_argument("--output-dir", type=pathlib.Path, default=pathlib.Path("models"))
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--epochs", type=int, default=30)
@@ -310,6 +346,8 @@ def main() -> None:
     print(f"Loaded {len(y)} samples with shape {X.shape} from {cache}")
     if args.prepare_cache_only:
         return
+    X, y, folds, labels, frame = _filter_by_clip_list(X, y, folds, frame, args.clip_list)
+    print(f"Filtered to {len(y)} clips using {args.clip_list}")
     seed_everything(args.seed)
     report, truth, pred, row_indices = evaluate_arrays(X, y, folds, labels,
                                                         args.seed, args.epochs,
@@ -319,19 +357,17 @@ def main() -> None:
     predictions["true_label"] = truth
     predictions["predicted_label"] = pred
     predictions.to_csv(args.output_dir / "cnn_predictions.csv", index=False)
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
-                              text=True, check=False).stdout.strip() or "unknown"
+    revision, dirty = _git_metadata()
     source_path = pathlib.Path(__file__).resolve()
-    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True,
-                           text=True, check=False).stdout.strip()
     config = {"model": "cnn", "seed": args.seed, "epochs_max": args.epochs,
               "batch_size": args.batch_size, "test_folds": args.folds or sorted(np.unique(folds).astype(int).tolist()),
+              "clip_list": str(args.clip_list), "clips": int(len(y)),
               "architecture": "4x Conv3x3-BN-ReLU-MaxPool channels 32,64,128,256; GAP; Dropout 0.3; Linear-10",
               "feature_config": CNN_CONFIG,
               "validation": "next official fold cyclically; reinitialize and fit all nine folds for selected epochs",
               "code_revision": revision,
               "source_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
-              "working_tree_dirty": bool(dirty),
+              "working_tree_dirty": dirty,
               "versions": {"python": __import__("platform").python_version(), "numpy": np.__version__,
                            "pandas": pd.__version__, "sklearn": sklearn.__version__,
                            "librosa": librosa.__version__, "torch": _package_version("torch")}}

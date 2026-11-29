@@ -23,9 +23,16 @@ if [[ ! -d .venv ]]; then
 fi
 source .venv/bin/activate
 
+CLIP_LIST="${CLIP_LIST:-features/beats_features.csv}"
+if [[ ! -f "${CLIP_LIST}" ]]; then
+    echo "Missing clip list CSV: ${CLIP_LIST}. Copy beats_features.csv there or set CLIP_LIST." >&2
+    exit 1
+fi
+
 python src/train_baselines.py \
     --model cnn \
     --data-dir "${URBANSOUND_DATA_DIR:-data/UrbanSound8K}" \
+    --clip-list "${CLIP_LIST}" \
     --output-dir models \
     --epochs 30 \
     --batch-size 64 \

@@ -39,24 +39,58 @@ class BaselineSmokeTests(unittest.TestCase):
         data = root / "data" / "UrbanSound8K"
         output = root / "out"
         cache = root / "cnn.npz"
+        clip_list = root / "clip_list.csv"
+        metadata = pd.read_csv(data / "metadata" / "UrbanSound8K.csv")
+        metadata.loc[metadata["slice_file_name"] != "tone_1_low.wav", ["slice_file_name"]].to_csv(
+            clip_list, index=False)
         env = dict(os.environ, MPLBACKEND="Agg")
         result = subprocess.run([
             sys.executable, str(ROOT / "src" / "train_baselines.py"),
             "--model", "cnn", "--data-dir", str(data), "--output-dir", str(output),
-            "--cache", str(cache), "--folds", "1", "--epochs", "1",
-            "--batch-size", "2", "--seed", "122333",
+            "--cache", str(cache), "--clip-list", str(clip_list),
+            "--folds", "1", "--epochs", "1", "--batch-size", "2", "--seed", "122333",
         ], cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         self.assertEqual(result.returncode, 0, msg=result.stdout + "\n" + result.stderr)
         metrics = json.loads((output / "cnn_metrics.json").read_text())
+        self.assertEqual(metrics["config"]["clips"], 5)
+        self.assertEqual(metrics["config"]["clip_list"], str(clip_list))
         self.assertEqual(list(metrics["folds"]), ["1"])
         self.assertEqual(len(metrics["pooled"]["confusion_matrix"]), 2)
         self.assertTrue((output / "cnn_predictions.csv").exists())
         predictions = pd.read_csv(output / "cnn_predictions.csv")
         self.assertTrue(predictions["slice_file_name"].is_unique)
+        self.assertEqual(list(predictions["slice_file_name"]), ["tone_1_high.wav"])
         self.assertTrue((predictions["fold"] == 1).all())
         self.assertTrue((output / "cnn_fold1.pt").exists())
         self.assertTrue((output / "cnn_confusion_matrix.png").exists())
         return metrics
+
+    def test_filter_by_clip_list_validates_input_and_drops_excluded_clips(self):
+        X = np.arange(6, dtype=np.float32).reshape(3, 2)
+        y = np.array(["a", "b", "a"])
+        folds = np.array([1, 2, 3])
+        frame = pd.DataFrame({
+            "slice_file_name": ["c1.wav", "c2.wav", "c3.wav"],
+            "fold": [1, 2, 3],
+            "class": ["a", "b", "a"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaises(FileNotFoundError):
+                baselines._filter_by_clip_list(X, y, folds, frame, root / "missing.csv")
+            bad_csv = root / "bad.csv"
+            pd.DataFrame({"other": ["c1.wav"]}).to_csv(bad_csv, index=False)
+            with self.assertRaises(ValueError):
+                baselines._filter_by_clip_list(X, y, folds, frame, bad_csv)
+            good_csv = root / "good.csv"
+            pd.DataFrame({"slice_file_name": ["c1.wav", "c3.wav"]}).to_csv(good_csv, index=False)
+            fx, fy, ff, flabels, fframe = baselines._filter_by_clip_list(X, y, folds, frame, good_csv)
+        np.testing.assert_array_equal(fx, X[[0, 2]])
+        np.testing.assert_array_equal(fy, np.array(["a", "a"]))
+        np.testing.assert_array_equal(ff, np.array([1, 3]))
+        self.assertEqual(flabels, ["a"])
+        self.assertEqual(list(fframe["slice_file_name"]), ["c1.wav", "c3.wav"])
+        self.assertEqual(list(fframe.index), [0, 1])
 
     def test_cnn_synthetic_dataset_cli(self):
         try:
