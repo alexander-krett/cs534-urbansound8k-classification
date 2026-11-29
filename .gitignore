@@ -24,7 +24,6 @@ models/*.joblib
 models/*.pkl
 *.pt
 models/svm_comparison/
-models/combined/
 slurm-logs/
 
 # Jupyter
