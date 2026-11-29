@@ -13,13 +13,18 @@ env/
 *.egg-info/
 
 # Extracted features / model artifacts
+checkpoints/
 features/*.npy
 features/*.csv
 features/*.npz
+clap_experiment/features/*.csv
+beats_experiment/features/*.csv
+beats_experiment/models/checkpoints/
 models/*.joblib
 models/*.pkl
-models/*.pt
+*.pt
 models/svm_comparison/
+models/combined/
 slurm-logs/
 
 # Jupyter
