@@ -5,3 +5,5 @@ librosa
 soundfile
 matplotlib
 torch
+mlflow
+optuna

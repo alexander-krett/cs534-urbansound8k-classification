@@ -25,6 +25,9 @@ models/*.pkl
 *.pt
 models/svm_comparison/
 slurm-logs/
+mlruns/
+mlruns.db*
+mlartifacts/
 
 # Jupyter
 .ipynb_checkpoints/
